@@ -1,0 +1,92 @@
+{
+  "entities": {
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "A teacher-managed class group (e.g. 8th A, 9th B).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owning teacher Firebase UID." },
+        "name": { "type": "string", "description": "Class display name." },
+        "subject": { "type": "string", "description": "Subject name." },
+        "roomOrPeriod": { "type": "string", "description": "Room or period label." },
+        "colorIndex": { "type": "integer", "description": "Accent palette index." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "subject", "roomOrPeriod", "colorIndex", "createdAt", "updatedAt"]
+    },
+    "SharedStudentFeed": {
+      "title": "SharedStudentFeed",
+      "description": "Parent-readable live attendance summary document keyed by joinCode (no PII, no list queries).",
+      "type": "object",
+      "properties": {
+        "teacherUid": { "type": "string", "description": "Owning teacher Firebase UID." },
+        "joinCode": { "type": "string", "description": "Compact parent join code (e.g. 8A-001)." },
+        "className": { "type": "string", "description": "Class display name." },
+        "studentName": { "type": "string", "description": "Student display name." },
+        "rollNumber": { "type": "string", "description": "Student roll number." },
+        "lastStatus": { "type": "string", "enum": ["PRESENT", "ABSENT", "LATE", "EXCUSED", "UNMARKED"] },
+        "lastDateEpochDay": { "type": "integer", "description": "Epoch day of the most recent attendance mark." },
+        "lastNote": { "type": "string", "description": "Optional short note from teacher." },
+        "attendancePercent": { "type": "integer", "description": "Overall attendance percentage 0..100." },
+        "presentCount": { "type": "integer" },
+        "absentCount": { "type": "integer" },
+        "lateCount": { "type": "integer" },
+        "excusedCount": { "type": "integer" },
+        "latestNoticeTitle": { "type": "string" },
+        "latestNoticeBody": { "type": "string" },
+        "eventVersion": { "type": "integer", "description": "Monotonic counter incremented on updates to trigger parent alerts." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "teacherUid",
+        "joinCode",
+        "className",
+        "studentName",
+        "rollNumber",
+        "lastStatus",
+        "lastDateEpochDay",
+        "lastNote",
+        "attendancePercent",
+        "presentCount",
+        "absentCount",
+        "lateCount",
+        "excusedCount",
+        "eventVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMessage": {
+      "title": "UserMessage",
+      "description": "Teacher-scoped log of attendance alerts and notices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "className": { "type": "string" },
+        "studentName": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "statusTag": { "type": "string", "enum": ["PRESENT", "ABSENT", "LATE", "EXCUSED", "NOTICE"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "className", "title", "body", "statusTag", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Teacher-owned class groups."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/UserMessage" },
+      "description": "Teacher-owned alert and notice log."
+    },
+    "/shared_students/{joinCode}": {
+      "schema": { "$ref": "#/entities/SharedStudentFeed" },
+      "description": "Non-listable, join-code-gated live feed for parents to receive attendance status and notices."
+    }
+  }
+}

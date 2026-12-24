@@ -1,0 +1,6 @@
+{
+  "name": "SafeSchool",
+  "description": "Smart school security and attendance app with QR ID scanning, live parent cloud sync, and instant arrival alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

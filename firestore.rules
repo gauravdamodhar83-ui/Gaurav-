@@ -1,0 +1,145 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStatus(status) {
+      return status in ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED', 'UNMARKED'];
+    }
+
+    function isValidSchoolClass(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.subject is string && data.subject.size() <= 80 &&
+        data.roomOrPeriod is string && data.roomOrPeriod.size() <= 80 &&
+        data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 10 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserMessage(data, userId) {
+      return data.userId == userId &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 80 &&
+        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 100)) &&
+        (!('joinCode' in data) || (data.joinCode is string && data.joinCode.size() <= 64)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+        data.statusTag in ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED', 'NOTICE'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSharedStudentFeed(data, joinCode) {
+      return data.teacherUid is string && data.teacherUid.size() >= 1 && data.teacherUid.size() <= 128 &&
+        data.joinCode == joinCode &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 80 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+        data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 40 &&
+        isValidStatus(data.lastStatus) &&
+        data.lastDateEpochDay is int && data.lastDateEpochDay >= 0 && data.lastDateEpochDay <= 100000 &&
+        data.lastNote is string && data.lastNote.size() <= 300 &&
+        data.attendancePercent is int && data.attendancePercent >= 0 && data.attendancePercent <= 100 &&
+        data.presentCount is int && data.presentCount >= 0 && data.presentCount <= 10000 &&
+        data.absentCount is int && data.absentCount >= 0 && data.absentCount <= 10000 &&
+        data.lateCount is int && data.lateCount >= 0 && data.lateCount <= 10000 &&
+        data.excusedCount is int && data.excusedCount >= 0 && data.excusedCount <= 10000 &&
+        (!('latestNoticeTitle' in data) || (data.latestNoticeTitle is string && data.latestNoticeTitle.size() <= 120)) &&
+        (!('latestNoticeBody' in data) || (data.latestNoticeBody is string && data.latestNoticeBody.size() <= 500)) &&
+        data.eventVersion is int && data.eventVersion >= 1 && data.eventVersion <= 10000000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Teacher-owned classes
+    match /users/{userId}/classes/{classId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(classId);
+      allow create: if isOwner(userId) &&
+        isValidId(classId) &&
+        incoming().keys().hasAll(['userId', 'name', 'subject', 'roomOrPeriod', 'colorIndex', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'subject', 'roomOrPeriod', 'colorIndex', 'createdAt', 'updatedAt']) &&
+        isValidSchoolClass(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(classId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'subject', 'roomOrPeriod', 'colorIndex', 'updatedAt']) &&
+        isValidSchoolClass(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(classId);
+    }
+
+    // Teacher-owned messages log
+    match /users/{userId}/messages/{messageId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(messageId);
+      allow create: if isOwner(userId) &&
+        isValidId(messageId) &&
+        incoming().keys().hasAll(['userId', 'className', 'title', 'body', 'statusTag', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'className', 'studentName', 'joinCode', 'title', 'body', 'statusTag', 'createdAt']) &&
+        isValidUserMessage(incoming(), userId);
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(messageId);
+    }
+
+    // Shared live feed for parents: direct get by exact joinCode only (no list scraping, no PII).
+    // Only the owning teacher can create/update/delete.
+    match /shared_students/{joinCode} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidId(joinCode);
+      allow create: if isSignedIn() &&
+        isValidId(joinCode) &&
+        incoming().teacherUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'teacherUid', 'joinCode', 'className', 'studentName', 'rollNumber',
+          'lastStatus', 'lastDateEpochDay', 'lastNote', 'attendancePercent',
+          'presentCount', 'absentCount', 'lateCount', 'excusedCount',
+          'eventVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'teacherUid', 'joinCode', 'className', 'studentName', 'rollNumber',
+          'lastStatus', 'lastDateEpochDay', 'lastNote', 'attendancePercent',
+          'presentCount', 'absentCount', 'lateCount', 'excusedCount',
+          'latestNoticeTitle', 'latestNoticeBody', 'eventVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSharedStudentFeed(incoming(), joinCode);
+      allow update: if isSignedIn() &&
+        isValidId(joinCode) &&
+        existing().teacherUid == request.auth.uid &&
+        incoming().teacherUid == existing().teacherUid &&
+        incoming().joinCode == existing().joinCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'className', 'studentName', 'rollNumber',
+          'lastStatus', 'lastDateEpochDay', 'lastNote', 'attendancePercent',
+          'presentCount', 'absentCount', 'lateCount', 'excusedCount',
+          'latestNoticeTitle', 'latestNoticeBody', 'eventVersion', 'updatedAt'
+        ]) &&
+        isValidSharedStudentFeed(incoming(), joinCode);
+      allow delete: if isSignedIn() &&
+        isValidId(joinCode) &&
+        existing().teacherUid == request.auth.uid;
+    }
+  }
+}
